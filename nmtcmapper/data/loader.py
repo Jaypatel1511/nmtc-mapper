@@ -982,7 +982,11 @@ def load_oz2_table(force: bool = False) -> pd.DataFrame:
     """Load Treasury's OZ 2.0 table, indexed by 11-digit GEOID.
 
     Columns:
-      ``oz2_nomination_eligible``  bool  — Treasury's ``eligible_lic``, 1/0
+      ``oz2_nomination_eligible``  bool  — Treasury's ``eligible_lic``, 1/0, in
+                                   the MARCH 2026 file: list membership, not a
+                                   final eligibility determination (Notice
+                                   2026-67 §2.02(4)-(5) later added tracts this
+                                   file scored 0) and not a designation (0.6.2)
       ``oz2_rural_area_qoz``       Optional[bool] — ``rural_status``, RESTRICTED
                                    to ``eligible_lic == 1``; None otherwise
       ``oz2_inputs_missing``       bool  — both poverty_rate AND mfi_ratio blank

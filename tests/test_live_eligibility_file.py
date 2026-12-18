@@ -95,6 +95,29 @@ def derive_current_figures(table) -> dict:
     }
 
 
+def test_the_pinned_url_serves_the_recorded_bytes():
+    """0.6.2: the URL moved from the `?file=` query route to the path route, and
+    the release's claim is that the BYTES did not. This asserts it against the
+    URL itself — not via download_eligibility_file(), which would serve a warm
+    ~/.nmtcmapper/cache and pass on bytes the URL no longer serves.
+
+    Report-only by design (see CDFI_FUND_LIC_SHA256): a mismatch means the Fund
+    re-published, and every figure in this module must be re-derived before a
+    release quotes one."""
+    import hashlib
+    import requests
+    from nmtcmapper.data.schema import (
+        CDFI_FUND_LIC_URL_2020, CDFI_FUND_LIC_SHA256, CDFI_FUND_LIC_BYTES)
+    resp = requests.get(CDFI_FUND_LIC_URL_2020, timeout=120)
+    assert resp.status_code == 200, f"{CDFI_FUND_LIC_URL_2020} -> HTTP {resp.status_code}"
+    assert len(resp.content) == CDFI_FUND_LIC_BYTES
+    digest = hashlib.sha256(resp.content).hexdigest()
+    assert digest == CDFI_FUND_LIC_SHA256, (
+        f"The CDFI Fund re-published the eligibility file.\n"
+        f"  pinned: {CDFI_FUND_LIC_SHA256}\n  live  : {digest}\n"
+        f"Re-derive ELIGIBILITY_PUBLISHED_FIGURES before shipping.")
+
+
 @pytest.fixture(scope="module")
 def live_table():
     """The real table, downloaded (or read from the user cache) once."""

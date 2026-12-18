@@ -150,13 +150,14 @@ substituting demo data. (Before 0.3.4 any failure silently fell back to a
         print(f"Could not load real NMTC data: {e}")
         raise
 
-### Opportunity Zone 2.0 — eligibility for nomination
+### Opportunity Zone 2.0 — Treasury's March 2026 eligible-tract list
 
 `EligibilityResult` carries two OZ 2.0 flags, sourced from Treasury's OZ 2.0
-data-transparency file. **They are a different program from `is_opportunity_zone`,
-which is OZ 1.0**, and the two are not versions of one answer: OZ 1.0 designations
-are 2010-tract-based, OZ 2.0 eligibility is 2020-basis on the 2024 TIGER vintage.
-Read the status strings rather than the booleans.
+data-transparency file of March 2026. **They are a different program from
+`is_opportunity_zone`, which is OZ 1.0**, and the two are not versions of one
+answer: OZ 1.0 designations are 2010-tract-based, OZ 2.0 eligibility is
+2020-basis on the 2024 TIGER vintage. Read the status strings rather than the
+booleans.
 
     # docs-check: skip constructing NMTCMapper() downloads the CDFI Fund file
     result = mapper.check_tract("17031840100")
@@ -166,24 +167,30 @@ Read the status strings rather than the booleans.
     result.rural_area_qoz_status      # rural-eligible | not-rural-on-treasury-determination
                                       # | not-determined-not-an-eligible-lic | ...
 
-`is_oz2_nomination_eligible` is `True` for 25,332 tracts and `False` for 60,197.
-The `False` is a real published fact — the source is a full tract universe of
-85,529 rows carrying an explicit 0/1, not a list of the eligible — and it means
-*"not an eligible LIC on the 2020-2024 ACS / 2020 DECIA inputs Treasury used"*,
-not "not eligible". Rev. Proc. 2026-14 §5.04 states the Appendix is **not
-exhaustive** and reserves a mechanism for nominating an unlisted tract.
+**What `is_oz2_nomination_eligible` reports (0.6.2 redefinition; type and values
+unchanged): membership in Treasury's March 2026 eligible-tract file**
+(`OZ2-Eligible-LIC-Tracts-Data-Transparency-03232026.xlsx`). It is `True` for the
+25,332 tracts that file lists and `False` for the 60,197 it scored 0. That file is
+a full tract universe of 85,529 rows with an explicit 0/1, so the `False` is a
+real fact *about the file*. It is **not** a final determination of eligibility for
+nomination: Notice 2026-67 §2.02(4)-(5) later recognised 130 tracts the March file
+scored 0 as eligible LICs (128 by an ACS upper bound on median family income, one
+by temporary displacement, one by post-survey occupancy), and applied those methods
+to every off-list tract. `summary()` therefore prints no ❌ and no "NO" for an
+off-list tract. The status keys keep their 0.6.0 names; read
+`ineligible-on-treasury-inputs` as "scored 0 in the March 2026 file".
 
-`is_rural_area_qoz_eligible` is restricted to tracts that are eligible LICs:
+`is_rural_area_qoz_eligible` is restricted to tracts on the March 2026 list:
 `True` for 8,334, `False` for 16,998, `None` otherwise. Treasury populates its
-rural column for the whole universe, but determines rural status over *eligible*
-tracts only, so the 20,377 ineligible-but-rural-flagged rows are reported as
-`None`. The flag does not mean "this tract is rural": it means the tract, if
-nominated and if designated, would be a QOZ comprised entirely of a rural area.
+rural column for the whole universe, but determines rural status over listed
+tracts only, so the 20,377 off-list rural-flagged rows are reported as `None`.
+The flag does not mean "this tract is rural": it means the tract, if nominated and
+if designated, would be a QOZ comprised entirely of a rural area.
 
-**Nothing here is a designation.** No tract has been designated a 2027 QOZ and
-none can be yet — the nomination window runs to 2026-10-28 at the latest and the
-Secretary's consideration period to 2026-12-28. A State may designate only 25% of
-its LICs, so `True` is not "will be an OZ".
+**Neither field reports 2027-2036 QOZ designation, in either direction.** The
+designated tracts are listed in the Appendix to Notice 2026-67, which this package
+does not load. Nothing in an `EligibilityResult` says whether a tract is, or is not,
+a 2027 QOZ.
 
 **Connecticut is refused, and says so.** The CDFI Fund keys Connecticut on legacy
 counties (09001-09015); Treasury keys it on COG/planning regions (09110-09190).
@@ -357,9 +364,13 @@ Distress levels:
   **The Fund moves and re-publishes this file without notice** — the
   August-2025 `.xlsb` URL every release from 0.4.3 to 0.6.0 pinned began
   answering 403 on 2026-09-03, so a cold install of those versions cannot
-  load the table at all; the pin was corrected in 0.6.1. The loader reads whichever
+  load the table at all; the pin was corrected in 0.6.1. In December 2026 the
+  Fund's `?file=` query route (0.6.1's pin) began answering 404 as well, while
+  the same file stayed available, byte-identical, at its `/system/files/2026-09/…`
+  path route; the pin was corrected in 0.6.2 to the path route. The loader reads whichever
   container the Fund publishes (`.xlsb` or `.xlsx`) by sniffing the bytes, and
-  a `@live` test fetches the pinned URL and fails on any non-200.
+  `@live` tests fetch the pinned URL, fail on any non-200, and report a change
+  in its SHA-256.
 - US Census Bureau Geocoding API (free, no API key required)
   https://geocoding.geo.census.gov
 
@@ -556,21 +567,21 @@ those changes must not move.
     # docs-check: skip shell command; the suite is run by CI, not by this gate
     PYTHONPATH=. pytest tests/ -v
 
-392 tests across all modules (including fail-loud, explicit-sample-mode,
+395 tests across all modules (including fail-loud, explicit-sample-mode,
 tri-state eligibility, fabricated-negative, null-sentinel-rendering,
 percentage-denominator, bool-coercion, exception-hierarchy-shape,
 cell-value-allowlist, async-batch, cache-poisoning, schema-drift, OZ 2.0
-answer-space, GEOID-scheme-discriminator, DECIA-territory-coverage,
+answer-space, OZ 2.0 no-designation-claim, GEOID-scheme-discriminator, DECIA-territory-coverage,
 malformed-GEOID-shape, forward-version-promise, docs-check-tool,
 repo-marker-pinning, workbook-container-dispatch and AST-vacuity coverage).
-37 of these are `@live` tests that hit the real CDFI Fund / Census / Treasury
-endpoints; CI deselects them with `-m "not live"`, leaving 355 offline.
+39 of these are `@live` tests that hit the real CDFI Fund / Census / Treasury
+endpoints; CI deselects them with `-m "not live"`, leaving 356 offline.
 Six of the live tests are the **pinned-URL gates** (`tests/test_live_pinned_urls.py`):
 one per external URL this package pins, each failing on any non-200 and naming
 where the replacement is published. They are the check that would have caught
 the September-2026 file move eight days before 0.6.0 shipped, and because CI
 deselects them they are a named pre-tag step in `CONTRIBUTING.md`.
-40 of the offline tests are `@repo` gates that read the repository itself
+39 of the offline tests are `@repo` gates that read the repository itself
 (`docs/`, `tools/`, `CHANGELOG.md`, the source tree) and mean nothing against
 an installed artifact; the release pipeline's wheel and sdist jobs run the
 suite from a directory holding only `tests/`, `pyproject.toml` and `README.md`

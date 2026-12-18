@@ -358,8 +358,10 @@ def test_g7_the_no_inputs_zero_is_distinguishable_from_a_measured_zero(real_rows
 
 
 def test_g7_no_designation_is_asserted_anywhere_in_the_public_surface():
-    """Nothing is designated and nothing can be before late 2026. No public name
-    may say otherwise (methodology §1)."""
+    """No public OZ 2.0 name may claim to carry designation status (methodology
+    §1: `is_oz2_designated` was not proposed). 0.6.2: this package reports
+    Treasury's March 2026 eligible-tract list, not the Notice 2026-67
+    designations, so a name implying otherwise would misdescribe the field."""
     from nmtcmapper.eligibility.checker import EligibilityResult
     import dataclasses
     names = [f.name for f in dataclasses.fields(EligibilityResult)]
@@ -555,6 +557,20 @@ OZ2_PUBLISHED_FIGURES = {
     "nmtc_pr_tracts":          981,   # Puerto Rico IS covered — why 72 is excluded
 }
 
+# Figures from Notice 2026-67 and Treasury's two Oct-30-2026 files, quoted by the
+# 0.6.2 CHANGELOG correction and README. The package LOADS neither file (that is
+# 0.7.0 scope); these are prose figures, re-derived from Treasury's files by
+# tests/test_live_oz2_file.py::test_the_notice_2026_67_figures, and the 130 is
+# also the Notice's own text (§2.02(5)(a)).
+OZ2_NOTICE_2026_67_FIGURES = {
+    "designated_2027":            6_576,  # Notice 2026-67 Appendix / designations file
+    "designated_on_march_list":   6_561,  # of those, eligible_lic == 1 in the March file
+    "added_after_march":            130,  # Oct-30 eligible, March eligible_lic == 0
+    "added_by_mfi_upper_bound":     128,  # of those, neither displacement nor occupancy
+    "added_and_designated":          15,  # of those, designated
+    "removed_after_march":            0,  # March eligible, Oct-30 not
+}
+
 _DOC_FILES = ("README.md", "CHANGELOG.md")
 
 
@@ -590,8 +606,9 @@ def test_no_oz2_figure_is_hand_typed(filename):
     import pathlib
     path = pathlib.Path(__file__).resolve().parent.parent / filename
     assert path.exists(), f"{filename} must ship beside tests/"
-    allowed = {str(v) for v in OZ2_PUBLISHED_FIGURES.values()}
-    allowed |= {f"{v:,}" for v in OZ2_PUBLISHED_FIGURES.values()}
+    figures = list(OZ2_PUBLISHED_FIGURES.values()) + list(OZ2_NOTICE_2026_67_FIGURES.values())
+    allowed = {str(v) for v in figures}
+    allowed |= {f"{v:,}" for v in figures}
     # County FIPS prefixes are DERIVED from the package's own constants, not
     # allow-listed by hand — the prose and the code then cannot drift apart.
     allowed |= CT_LEGACY_COUNTY_PREFIXES | CT_COG_COUNTY_PREFIXES
@@ -599,6 +616,9 @@ def test_no_oz2_figure_is_hand_typed(filename):
     # Federal Register page for Connecticut's county-equivalent renumbering
     # (87 FR 34235) — a citation, and the only bare number here that is one.
     allowed |= {"2020", "2024", "2026", "2027", "2010", "2018", "2025", "1400",
+                # 2036: last year of the 2027 designation period (Notice
+                # 2026-67 §2.02.03). A year, not a table count (0.6.2).
+                "2036",
                 # 2023: the CDFI Fund's Island Areas LIC file vintage
                 # (2023-12-19). A publication date, not a table count.
                 "2023",
@@ -625,28 +645,156 @@ def test_no_oz2_figure_is_hand_typed(filename):
     )
 
 
-@pytest.mark.repo  # CHANGELOG.md
-@pytest.mark.parametrize("filename", _DOC_FILES)
-def test_oz2_prose_never_calls_an_eligible_tract_designated(filename):
-    """(j2) No tract is designated and none can be before late 2026. The prose
-    must not say otherwise — a name or a sentence is read far more often than a
-    docstring.
+# ══════════════════════════════════════════════════════════════════════════════
+# 0.6.2 — NO DESIGNATION-STATUS CLAIM, IN EITHER DIRECTION.
+#
+# 0.6.0 shipped a gate here that REQUIRED the opposite of what it should have:
+# it forbade calling a tract designated, and so protected the rendered sentence
+# "no tract is designated yet" — a perishable negative about the outside world
+# that went false on 2026-11-05 (Notice 2026-67) while every installed copy
+# kept printing it. The rule now is monotone: no rendered OZ 2.0 text may assert
+# designation status at all. The field reports a fixed publication (Treasury's
+# March 2026 file) and says so.
+# ══════════════════════════════════════════════════════════════════════════════
 
-    MUTATION: write "designated as a 2027 QOZ" in the CHANGELOG's OZ 2.0 entry
-    -> red.
+# Shapes that assert designation status, positive or negative. "designation"
+# (the noun, as in "does not report 2027-2036 designation") is NOT here: saying
+# what the field does not report is a statement about the field, true forever.
+_DESIGNATION_STATUS = re.compile(
+    r"\bdesignated\b"                       # is/are/not/none/were designated
+    r"|\byet\b"                             # "... yet": a claim that decays
+    r"|\bwill\s+be\b"                       # a forecast
+    r"|\b(?:is|are|not)\s+(?:a\s+|an\s+)?(?:2027\s+)?(?:QOZ|opportunity\s+zone)\b",
+    re.I)
+
+# Off-list negatives the March file cannot support after Notice 2026-67
+# §2.02(5)(a). Case-insensitive on purpose: "no" is as final as "NO".
+_OFF_LIST_NEGATIVE = re.compile(r"❌|\bno\b", re.I)
+
+# One real specimen per OZ 2.0 status, plus the non-rural branch of the rural
+# line. Order is irrelevant; COVERAGE is asserted below, so dropping a status
+# from this list reddens rather than silently narrowing the gate.
+_STATUS_SPECIMENS = {
+    "eligible-for-nomination":        REAL_ELIGIBLE_RURAL[0],
+    "eligible-for-nomination/nonrural": REAL_ELIGIBLE_NONRURAL[0],
+    "ineligible-on-treasury-inputs":  REAL_INELIGIBLE_RURAL[0],
+    "ineligible-no-inputs-published": REAL_INELIGIBLE_NOINPUT[0],
+    "refused-connecticut-scheme":     REAL_CT_LEGACY_ABSENT,
+    "not-determined":                 "99999999999",
+}
+_ALL_OZ2_STATUSES = {"eligible-for-nomination", "ineligible-on-treasury-inputs",
+                     "ineligible-no-inputs-published", "refused-connecticut-scheme",
+                     "not-determined", "no-tract"}
+
+
+def _oz2_block(result, capsys):
+    """The OZ 2.0 lines of summary(): from the `OZ 2.0 Eligible:` label to the
+    end of the Rural-Area QOZ block, continuation lines included. Both labels
+    must be present, so a renamed label fails here instead of yielding ''."""
+    result.summary()
+    out = capsys.readouterr().out
+    assert "  OZ 2.0 Eligible:  " in out and "  Rural-Area QOZ:   " in out, out
+    return out[out.index("  OZ 2.0 Eligible:  "):].strip()
+
+
+def _rendered_oz2_blocks(real_rows_table, capsys):
+    from nmtcmapper.eligibility.checker import EligibilityResult
+    m = NMTCMapper.from_sample()
+    m._oz2_table = real_rows_table
+    blocks = {}
+    for key, geoid in _STATUS_SPECIMENS.items():
+        r = m.check_tract(geoid)
+        assert r.oz2_nomination_status == key.split("/")[0], (key, r.oz2_nomination_status)
+        blocks[key] = _oz2_block(r, capsys)
+    # no-tract: no GEOID ever resolved (a geocode failure).
+    r = EligibilityResult(
+        address="nowhere", tract_id=None, nmtc_eligible=None,
+        distress_level="unknown", poverty_rate=None, ami_ratio=None,
+        unemployment_rate=None, is_non_metro=None, is_high_migration_rural=None,
+        severe_distress=None, deep_distress=None, geocode_success=False,
+        tract_found=False)
+    assert r.oz2_nomination_status == "no-tract"
+    blocks["no-tract"] = _oz2_block(r, capsys)
+    return blocks
+
+
+def test_no_rendered_oz2_line_asserts_designation_status(real_rows_table, capsys):
+    """(a) No OZ 2.0 line summary() can print asserts designation status, in
+    either direction, for any of the six statuses.
+
+    MUTATION (run against 0.6.1's checker.py): the eligible line "not
+    designated; no tract is designated yet" -> red on `designated` and `yet`.
+    Also red if a line is changed to claim a designation ("is a 2027 QOZ").
+    """
+    blocks = _rendered_oz2_blocks(real_rows_table, capsys)
+    covered = {k.split("/")[0] for k in blocks}
+    assert covered == _ALL_OZ2_STATUSES, f"statuses not rendered: {_ALL_OZ2_STATUSES - covered}"
+    offenders = {k: _DESIGNATION_STATUS.findall(b) for k, b in blocks.items()}
+    offenders = {k: v for k, v in offenders.items() if v}
+    assert offenders == {}, (
+        f"rendered OZ 2.0 text asserts designation status: {offenders}")
+
+
+def test_no_rendered_line_for_an_off_list_tract_says_no(real_rows_table, capsys):
+    """(b) For a tract the March 2026 file scored 0 — measured or with no inputs —
+    neither the OZ 2.0 line nor the Rural-Area QOZ line may carry ❌ or the word
+    "no". Notice 2026-67 §2.02(4)-(5) recognised 130 such tracts as eligible
+    LICs, so the March file's 0 is not a final negative.
+
+    Scope is the OZ 2.0 block. The NMTC verdict line above it ("❌ NO" for a
+    CDFI Fund NO) is a different source and is unaffected by 0.6.2.
+
+    MUTATION (run against 0.6.1's checker.py): "❌ NO — not an eligible LIC on
+    ..." and "❌ NO (published) — but Treasury had NO poverty ..." -> red.
+    """
+    blocks = _rendered_oz2_blocks(real_rows_table, capsys)
+    off_list = {k: blocks[k] for k in ("ineligible-on-treasury-inputs",
+                                       "ineligible-no-inputs-published")}
+    assert len(off_list) == 2
+    hits = {k: _OFF_LIST_NEGATIVE.findall(b) for k, b in off_list.items()}
+    hits = {k: v for k, v in hits.items() if v}
+    assert hits == {}, f"off-list OZ 2.0 text carries a final negative: {hits}"
+    # And the required content is there, so an emptied line cannot pass.
+    assert "March 2026" in off_list["ineligible-on-treasury-inputs"]
+    assert "not a final eligibility determination" in off_list["ineligible-on-treasury-inputs"]
+    assert "not a final eligibility determination" in off_list["ineligible-no-inputs-published"]
+    assert "the 0 has nothing behind it" in off_list["ineligible-no-inputs-published"]
+
+
+@pytest.mark.repo  # globs nmtcmapper/**/*.py from the checkout
+def test_oz2_prose_asserts_no_designation_status():
+    """The README's and the package source's OZ 2.0 prose (docstrings and
+    comments) may not assert designation status in either direction — the same
+    rule as the rendered lines, applied where a sentence is read most.
+
+    CHANGELOG.md is deliberately OUT of scope: its 0.6.0 entry is history and
+    is not rewritten, and the 0.6.2 entry must QUOTE the withdrawn sentence to
+    correct it. Same released-history boundary as
+    test_the_retired_nmtc_vocabulary_never_appears.
+
+    Narrower than _DESIGNATION_STATUS: package prose legitimately discusses OZ
+    1.0, whose 2018 list IS a designation list ("designated" is that field's
+    status key). So this matches the specific shapes 0.6.0 shipped and their
+    positive mirror, inside OZ 2.0 paragraphs only.
+
+    MUTATION: restore 0.6.0's README paragraph ("No tract has been designated a
+    2027 QOZ and none can be yet") -> red.
     """
     import pathlib
-    path = pathlib.Path(__file__).resolve().parent.parent / filename
+    root = pathlib.Path(__file__).resolve().parent.parent
     banned = re.compile(
-        r"(is|are|be(?:comes?)?|were)\s+designated\s+(?:as\s+)?(?:a\s+)?2027",
+        r"designated\s+yet|none\s+can\s+be\s+yet|"
+        r"no\s+tract\s+(?:is|has\s+been|was)\s+designated|"
+        r"(?:is|are|be(?:comes?)?|were|been)\s+designated\s+(?:as\s+)?(?:a\s+)?2027",
         re.I)
-    blocks = _oz2_paragraphs(path.read_text(encoding="utf-8"))
-    # FLOOR, outside the loop: on an empty block list every assertion below is
-    # skipped and this gate certifies nothing.
-    assert blocks, f"{filename} mentions OZ 2.0 nowhere; this gate is vacuous"
-    for block in blocks:
-        hits = [m.group(0) for m in banned.finditer(block)]
-        assert not hits, f"{filename} asserts a 2027 designation: {hits}"
+    targets = [root / "README.md"] + sorted(root.glob("nmtcmapper/**/*.py"))
+    assert len(targets) >= 8, f"only {len(targets)} files to scan; is this a checkout?"
+    blocks = []
+    for path in targets:
+        blocks += [(path.name, b) for b in _oz2_paragraphs(path.read_text(encoding="utf-8"))]
+    assert len(blocks) >= 5, f"only {len(blocks)} OZ 2.0 paragraphs found; the gate is vacuous"
+    offenders = [(name, m.group(0)) for name, b in blocks for m in banned.finditer(b)]
+    assert offenders == [], f"OZ 2.0 prose asserts designation status: {offenders}"
 
 
 @pytest.mark.repo  # CHANGELOG.md

@@ -283,3 +283,72 @@ def test_live_territory_tracts_get_a_real_oz2_answer_and_no_nmtc_answer(live_oz2
         ), geoid
         assert r.is_oz2_nomination_eligible is not None, geoid
     assert seen == 4, f"only {seen}/4 territory specimens present in the live file"
+
+
+# ── 0.6.2: the Notice 2026-67 figures quoted by the CHANGELOG correction ─────
+# The package does not load either file below (a designation flag and the
+# Oct-30 eligibility re-source are 0.7.0 scope). This gate exists only so that
+# the figures the 0.6.2 correction PRINTS are derived from Treasury's bytes and
+# not typed — the same prose -> manifest -> Treasury seam as the figures above.
+# Digests recorded 2026-12-18; a mismatch reports a re-publish.
+TREASURY_OCT30_ELIGIBLE = {
+    "url": "https://home.treasury.gov/system/files/131/"
+           "OZ2-Eligible-Tracts-Data-Transparency-10302026.xlsx",
+    "sha256": "04c628ffa3083427ff49c4bb2f559c9de191ea73a2d3d4aacdc8cffbdfa2fa74",
+    "sheet": "oz2_for_data_transparency",
+}
+TREASURY_OCT30_DESIGNATIONS = {
+    "url": "https://home.treasury.gov/system/files/131/"
+           "OZ2-Designations-2027-Data-Transparency-10302026.xlsx",
+    "sha256": "0e385e630433d6a5a39b7750b5ddf4cc9fcd54bcb213cb6ef21effe4f01b6672",
+    "sheet": "oz2_designations",
+}
+
+
+def _fetch(spec, tmp_path):
+    import requests
+    resp = requests.get(spec["url"], timeout=120)
+    assert resp.status_code == 200, f"{spec['url']} -> HTTP {resp.status_code}"
+    digest = hashlib.sha256(resp.content).hexdigest()
+    assert digest == spec["sha256"], (
+        f"Treasury re-published {spec['url']}\n  pinned: {spec['sha256']}\n"
+        f"  live  : {digest}\nRe-derive OZ2_NOTICE_2026_67_FIGURES before shipping.")
+    p = tmp_path / spec["url"].rsplit("/", 1)[1]
+    p.write_bytes(resp.content)
+    return p
+
+
+def test_the_notice_2026_67_figures(live_oz2, tmp_path):
+    import pandas as pd
+    from tests.test_oz2 import OZ2_NOTICE_2026_67_FIGURES as F
+    nov = pd.read_excel(_fetch(TREASURY_OCT30_ELIGIBLE, tmp_path),
+                        sheet_name=TREASURY_OCT30_ELIGIBLE["sheet"], dtype=str)
+    des = pd.read_excel(_fetch(TREASURY_OCT30_DESIGNATIONS, tmp_path),
+                        sheet_name=TREASURY_OCT30_DESIGNATIONS["sheet"], dtype=str)
+    nov = nov.set_index(nov["census_tract_number"].str.strip().str.zfill(11))
+    designated = set(des["Census Tract Number"].str.strip().str.zfill(11))
+    march = set(live_oz2.index[live_oz2["oz2_nomination_eligible"]])
+    october = set(nov.index[nov["eligible_lic"].astype(int) == 1])
+    added = october - march
+    by_route = nov.loc[sorted(added)]
+    special = (by_route["temp_displacement_elig"].astype(int) == 1) | \
+              (by_route["post_surv_occ_elig"].astype(int) == 1)
+    derived = {
+        "designated_2027":          len(designated),
+        "designated_on_march_list": len(designated & march),
+        "added_after_march":        len(added),
+        "added_by_mfi_upper_bound": int((~special).sum()),
+        "added_and_designated":     len(added & designated),
+        "removed_after_march":      len(march - october),
+    }
+    assert derived == F
+    # The 128 are the §2.02(4)(b) upper-bound route, measured rather than taken
+    # as "the remainder": MFI unreported, ACS upper bound under 70% (the
+    # Oct-30 file reports these ratios in PERCENT, unlike the March file).
+    ub_rows = by_route[~special]
+    assert int(ub_rows["mfi"].isna().sum()) == F["added_by_mfi_upper_bound"]
+    assert int((pd.to_numeric(ub_rows["mfi_ub_ratio"]) < 70).sum()) == F["added_by_mfi_upper_bound"]
+    # The three named tracts the CHANGELOG and the BUILD evidence use.
+    assert "15009031404" in added and nov.loc["15009031404", "temp_displacement_elig"] == "1"
+    assert "36081017101" in added and nov.loc["36081017101", "post_surv_occ_elig"] == "1"
+    assert "01001020700" in (designated & march)
