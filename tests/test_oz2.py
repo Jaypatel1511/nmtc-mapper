@@ -377,7 +377,8 @@ def test_g7_summary_never_prints_a_bare_no_for_an_indeterminate_oz2_answer(real_
     m._oz2_table = real_rows_table
     m.check_tract("99999999999").summary()
     out = capsys.readouterr().out
-    line = [l for l in out.splitlines() if "OZ 2.0 Eligible:" in l][0]
+    from nmtcmapper.eligibility.checker import OZ2_LIST_LABEL
+    line = [l for l in out.splitlines() if OZ2_LIST_LABEL in l][0]
     assert "NOT DETERMINED" in line
     assert "❌" not in line
 
@@ -569,6 +570,9 @@ OZ2_NOTICE_2026_67_FIGURES = {
     "added_by_mfi_upper_bound":     128,  # of those, neither displacement nor occupancy
     "added_and_designated":          15,  # of those, designated
     "removed_after_march":            0,  # March eligible, Oct-30 not
+    # March-listed AND March-rural, NOT designated: the tracts the 0.6.0-0.6.1
+    # label "Rural-Area QOZ:   ✅ YES" misdescribed (0.6.2 audit, finding F2).
+    "listed_rural_not_designated":  5_742,
 }
 
 _DOC_FILES = ("README.md", "CHANGELOG.md")
@@ -617,12 +621,15 @@ def test_no_oz2_figure_is_hand_typed(filename):
     # (87 FR 34235) — a citation, and the only bare number here that is one.
     allowed |= {"2020", "2024", "2026", "2027", "2010", "2018", "2025", "1400",
                 # 2036: last year of the 2027 designation period (Notice
-                # 2026-67 §2.02.03). A year, not a table count (0.6.2).
+                # 2026-67 §2.03). A year, not a table count (0.6.2).
                 "2036",
                 # 2023: the CDFI Fund's Island Areas LIC file vintage
                 # (2023-12-19). A publication date, not a table count.
                 "2023",
                 "0.70", "45", "125", "34235",
+                # 1074: the page of 2026-49 I.R.B. on which Notice 2026-67
+                # begins — a citation, like 34235 (0.6.2).
+                "1074",
                 # HTTP statuses in the exception-hierarchy diagram (and the
                 # 200 the 0.6.1 pinned-URL gates require of OZ2_URL), and the
                 # statutory "fewer than 100 LICs" threshold for the 25-tract
@@ -651,25 +658,50 @@ def test_no_oz2_figure_is_hand_typed(filename):
 # 0.6.0 shipped a gate here that REQUIRED the opposite of what it should have:
 # it forbade calling a tract designated, and so protected the rendered sentence
 # "no tract is designated yet" — a perishable negative about the outside world
-# that went false on 2026-11-05 (Notice 2026-67) while every installed copy
-# kept printing it. The rule now is monotone: no rendered OZ 2.0 text may assert
+# that went false on 2026-11-05, when Treasury announced the designations
+# (Treasury press release of that date; the tracts are listed in Notice 2026-67,
+# issued 2026-11-13), while every installed copy kept printing it. The rule now is monotone: no rendered OZ 2.0 text may assert
 # designation status at all. The field reports a fixed publication (Treasury's
 # March 2026 file) and says so.
 # ══════════════════════════════════════════════════════════════════════════════
 
-# Shapes that assert designation status, positive or negative. "designation"
-# (the noun, as in "does not report 2027-2036 designation") is NOT here: saying
-# what the field does not report is a statement about the field, true forever.
+# Shapes that assert designation status, positive or negative, anywhere in the
+# OZ 2.0 block — the two LABELS included, since the block starts at the first
+# label. Widened after the 0.6.2 audit, whose rewrites "one of the 2027 QOZs
+# named in Notice 2026-67" and "selected as a 2027 QOZ" passed the 0.6.2 draft,
+# and whose seventh false line was a LABEL ("Rural-Area QOZ:   ✅ YES").
+#
+# `designat*` is banned in every form. The ONE exemption is the field caveat
+# below, matched as an exact sentence after whitespace is collapsed (it wraps
+# across continuation lines): saying what the field does NOT report is a
+# statement about the field, true forever. Any other use of the word fails.
+_FIELD_CAVEAT = ("This field does not report 2027-2036 designation; "
+                 "see Notice 2026-67")
 _DESIGNATION_STATUS = re.compile(
-    r"\bdesignated\b"                       # is/are/not/none/were designated
+    r"designat\w*"                          # designated / designation / -ing ...
     r"|\byet\b"                             # "... yet": a claim that decays
     r"|\bwill\s+be\b"                       # a forecast
+    r"|\b2027\s+QOZs?\b"                    # "a 2027 QOZ"
+    r"|\bQOZs\s+named\b"                    # "the QOZs named in ..."
+    r"|\bselected\b"                        # "selected as ..."
+    r"|\bQOZs?\b"                            # any QOZ word: this block reports a
+                                            # list, so a QOZ noun is a status claim
     r"|\b(?:is|are|not)\s+(?:a\s+|an\s+)?(?:2027\s+)?(?:QOZ|opportunity\s+zone)\b",
     re.I)
 
+
+def _strip_field_caveat(block):
+    flat = " ".join(block.split())
+    return flat.replace(_FIELD_CAVEAT, "")
+
+
 # Off-list negatives the March file cannot support after Notice 2026-67
-# §2.02(5)(a). Case-insensitive on purpose: "no" is as final as "NO".
-_OFF_LIST_NEGATIVE = re.compile(r"❌|\bno\b", re.I)
+# §2.02(5)(a). Case-insensitive on purpose: "no" is as final as "NO". Widened
+# after the 0.6.2 audit, whose rewrites "🚫 INELIGIBLE" and "✗ NOT ELIGIBLE"
+# passed the draft gate. 🚫 is legal ONLY on the Connecticut refusal line — an
+# explicit exception asserted in test (b), not a gap in this pattern.
+_OFF_LIST_NEGATIVE = re.compile(
+    r"❌|✗|✘|🚫|\bno\b|\bINELIGIBLE\b|\bNOT\s+ELIGIBLE\b", re.I)
 
 # One real specimen per OZ 2.0 status, plus the non-rural branch of the rural
 # line. Order is irrelevant; COVERAGE is asserted below, so dropping a status
@@ -688,13 +720,17 @@ _ALL_OZ2_STATUSES = {"eligible-for-nomination", "ineligible-on-treasury-inputs",
 
 
 def _oz2_block(result, capsys):
-    """The OZ 2.0 lines of summary(): from the `OZ 2.0 Eligible:` label to the
-    end of the Rural-Area QOZ block, continuation lines included. Both labels
-    must be present, so a renamed label fails here instead of yielding ''."""
+    """The OZ 2.0 lines of summary(): from the OZ 2.0 list label to the end of
+    the rural-status block, continuation lines included, LABELS INCLUDED. Both
+    labels must be present, so a renamed label fails here instead of yielding
+    ''."""
+    from nmtcmapper.eligibility.checker import OZ2_LIST_LABEL, RURAL_STATUS_LABEL
     result.summary()
     out = capsys.readouterr().out
-    assert "  OZ 2.0 Eligible:  " in out and "  Rural-Area QOZ:   " in out, out
-    return out[out.index("  OZ 2.0 Eligible:  "):].strip()
+    first, second = f"  {OZ2_LIST_LABEL} ", f"  {RURAL_STATUS_LABEL} "
+    assert first in out and second in out, out
+    assert out.index(first) < out.index(second), out
+    return out[out.index(first):].strip()
 
 
 def _rendered_oz2_blocks(real_rows_table, capsys):
@@ -719,17 +755,26 @@ def _rendered_oz2_blocks(real_rows_table, capsys):
 
 
 def test_no_rendered_oz2_line_asserts_designation_status(real_rows_table, capsys):
-    """(a) No OZ 2.0 line summary() can print asserts designation status, in
-    either direction, for any of the six statuses.
+    """(a) No OZ 2.0 line summary() can print — labels included — asserts
+    designation status, in either direction, for any of the six statuses.
 
-    MUTATION (run against 0.6.1's checker.py): the eligible line "not
-    designated; no tract is designated yet" -> red on `designated` and `yet`.
-    Also red if a line is changed to claim a designation ("is a 2027 QOZ").
+    MUTATIONS, each an in-place rewrite of the shipped checker.py, each red:
+      * eligible value -> 0.6.1's "eligible to be NOMINATED as a 2027 QOZ (not
+        designated; no tract is designated yet)"  -> designated / yet / 2027 QOZ
+      * eligible value -> "one of the 2027 QOZs named in Notice 2026-67"  (audit)
+      * eligible value -> "selected as a 2027 QOZ"                        (audit)
+      * eligible value -> "on the March list; designation pending"  -> designat*
+      * RURAL_STATUS_LABEL -> 0.6.1's "Rural-Area QOZ:"              -> QOZ
     """
     blocks = _rendered_oz2_blocks(real_rows_table, capsys)
     covered = {k.split("/")[0] for k in blocks}
     assert covered == _ALL_OZ2_STATUSES, f"statuses not rendered: {_ALL_OZ2_STATUSES - covered}"
-    offenders = {k: _DESIGNATION_STATUS.findall(b) for k, b in blocks.items()}
+    # The exemption is not vacuous: every March-file determination carries it.
+    for k in ("eligible-for-nomination", "eligible-for-nomination/nonrural",
+              "ineligible-on-treasury-inputs", "ineligible-no-inputs-published"):
+        assert _FIELD_CAVEAT in " ".join(blocks[k].split()), k
+    offenders = {k: _DESIGNATION_STATUS.findall(_strip_field_caveat(b))
+                 for k, b in blocks.items()}
     offenders = {k: v for k, v in offenders.items() if v}
     assert offenders == {}, (
         f"rendered OZ 2.0 text asserts designation status: {offenders}")
@@ -737,15 +782,21 @@ def test_no_rendered_oz2_line_asserts_designation_status(real_rows_table, capsys
 
 def test_no_rendered_line_for_an_off_list_tract_says_no(real_rows_table, capsys):
     """(b) For a tract the March 2026 file scored 0 — measured or with no inputs —
-    neither the OZ 2.0 line nor the Rural-Area QOZ line may carry ❌ or the word
-    "no". Notice 2026-67 §2.02(4)-(5) recognised 130 such tracts as eligible
-    LICs, so the March file's 0 is not a final negative.
+    neither the OZ 2.0 line nor the rural-status line may carry ❌ ✗ ✘ 🚫, the
+    word "no", INELIGIBLE or NOT ELIGIBLE. Notice 2026-67 §2.02(4)-(5)
+    recognised 130 such tracts as eligible LICs, so the March file's 0 is not a
+    final negative. 🚫 is legal only on the Connecticut refusal, asserted below.
 
     Scope is the OZ 2.0 block. The NMTC verdict line above it ("❌ NO" for a
     CDFI Fund NO) is a different source and is unaffected by 0.6.2.
 
-    MUTATION (run against 0.6.1's checker.py): "❌ NO — not an eligible LIC on
-    ..." and "❌ NO (published) — but Treasury had NO poverty ..." -> red.
+    MUTATIONS, each an in-place rewrite of the shipped checker.py, each red:
+      * off-list values -> 0.6.1's "❌ NO — not an eligible LIC on ..." and
+        "❌ NO (published) — but Treasury had NO poverty ..."
+      * "➖ NOT LISTED" -> "🚫 INELIGIBLE"     (audit)
+      * "➖ NOT LISTED" -> "✗ NOT ELIGIBLE"   (audit)
+      * "➖ NOT LISTED" -> "✘ NOT LISTED"
+      * the not-determined value -> "🚫 NOT DETERMINED"  (the 🚫 exception)
     """
     blocks = _rendered_oz2_blocks(real_rows_table, capsys)
     off_list = {k: blocks[k] for k in ("ineligible-on-treasury-inputs",
@@ -759,6 +810,12 @@ def test_no_rendered_line_for_an_off_list_tract_says_no(real_rows_table, capsys)
     assert "not a final eligibility determination" in off_list["ineligible-on-treasury-inputs"]
     assert "not a final eligibility determination" in off_list["ineligible-no-inputs-published"]
     assert "the 0 has nothing behind it" in off_list["ineligible-no-inputs-published"]
+    # 🚫 — the explicit exception: present on the Connecticut refusal, and on
+    # no other status's OZ 2.0 block.
+    assert "🚫" in blocks["refused-connecticut-scheme"]
+    stray = sorted(k for k, b in blocks.items()
+                   if k != "refused-connecticut-scheme" and "🚫" in b)
+    assert stray == [], f"🚫 outside the Connecticut refusal: {stray}"
 
 
 @pytest.mark.repo  # globs nmtcmapper/**/*.py from the checkout

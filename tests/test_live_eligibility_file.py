@@ -118,6 +118,39 @@ def test_the_pinned_url_serves_the_recorded_bytes():
         f"Re-derive ELIGIBILITY_PUBLISHED_FIGURES before shipping.")
 
 
+
+def test_the_real_bytes_load_silently_and_a_one_byte_append_warns(tmp_path, monkeypatch):
+    """0.6.2: the load-time digest WARNING against the real file, fetched from the
+    URL into a temp path (never the user cache). Pristine bytes: no warning.
+    The same bytes plus one appended byte: a UserWarning naming both digests and
+    the path, and the table still loads with every row (the audit's tamper)."""
+    import hashlib, warnings, requests
+    import nmtcmapper.data.loader as loader
+    from nmtcmapper.data.schema import CDFI_FUND_LIC_URL_2020, CDFI_FUND_LIC_SHA256
+    resp = requests.get(CDFI_FUND_LIC_URL_2020, timeout=120)
+    assert resp.status_code == 200
+    p = tmp_path / "lic.xlsx"
+    p.write_bytes(resp.content)
+    assert hashlib.sha256(p.read_bytes()).hexdigest() == CDFI_FUND_LIC_SHA256
+    monkeypatch.setattr(loader, "download_eligibility_file", lambda force=False: p)
+
+    def load():
+        with warnings.catch_warnings(record=True) as rec:
+            warnings.simplefilter("always")
+            df = loader._load_eligibility_table()
+        return df, [w for w in rec if "digest mismatch" in str(w.message)]
+
+    df, hits = load()
+    assert hits == [] and len(df) == 85_395
+    with open(p, "ab") as fh:
+        fh.write(b"X")
+    actual = hashlib.sha256(p.read_bytes()).hexdigest()
+    df, hits = load()
+    assert len(df) == 85_395, "a digest mismatch must not refuse the load"
+    assert len(hits) == 1
+    msg = str(hits[0].message)
+    assert CDFI_FUND_LIC_SHA256 in msg and actual in msg and str(p) in msg
+
 @pytest.fixture(scope="module")
 def live_table():
     """The real table, downloaded (or read from the user cache) once."""

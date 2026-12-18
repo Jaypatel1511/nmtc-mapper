@@ -370,7 +370,9 @@ Distress levels:
   path route; the pin was corrected in 0.6.2 to the path route. The loader reads whichever
   container the Fund publishes (`.xlsb` or `.xlsx`) by sniffing the bytes, and
   `@live` tests fetch the pinned URL, fail on any non-200, and report a change
-  in its SHA-256.
+  in its SHA-256. At load time (since 0.6.2), bytes whose SHA-256 differs from
+  the pinned `CDFI_FUND_LIC_SHA256` raise a `UserWarning` naming both digests
+  and the file, and the load continues: a re-publish is flagged, not an outage.
 - US Census Bureau Geocoding API (free, no API key required)
   https://geocoding.geo.census.gov
 
@@ -567,15 +569,15 @@ those changes must not move.
     # docs-check: skip shell command; the suite is run by CI, not by this gate
     PYTHONPATH=. pytest tests/ -v
 
-395 tests across all modules (including fail-loud, explicit-sample-mode,
+398 tests across all modules (including fail-loud, explicit-sample-mode,
 tri-state eligibility, fabricated-negative, null-sentinel-rendering,
 percentage-denominator, bool-coercion, exception-hierarchy-shape,
 cell-value-allowlist, async-batch, cache-poisoning, schema-drift, OZ 2.0
 answer-space, OZ 2.0 no-designation-claim, GEOID-scheme-discriminator, DECIA-territory-coverage,
 malformed-GEOID-shape, forward-version-promise, docs-check-tool,
 repo-marker-pinning, workbook-container-dispatch and AST-vacuity coverage).
-39 of these are `@live` tests that hit the real CDFI Fund / Census / Treasury
-endpoints; CI deselects them with `-m "not live"`, leaving 356 offline.
+40 of these are `@live` tests that hit the real CDFI Fund / Census / Treasury
+endpoints; CI deselects them with `-m "not live"`, leaving 358 offline.
 Six of the live tests are the **pinned-URL gates** (`tests/test_live_pinned_urls.py`):
 one per external URL this package pins, each failing on any non-200 and naming
 where the replacement is published. They are the check that would have caught

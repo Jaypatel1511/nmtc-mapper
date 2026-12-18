@@ -258,11 +258,14 @@ CDFI_FUND_LIC_URL_2020 = (
 
 # Identity of the bytes at CDFI_FUND_LIC_URL_2020, recorded 2026-12-18 from a cold
 # download and equal to the 0.6.1 verification (`e99f5114…d2ae0`, 2026-09-13).
-# NOT enforced at load time, for the reason OZ2_SHA256 is not: the Fund has
-# re-published this file in place before (July 2026, 0.4.2), and a hard digest
-# gate would turn a benign re-publish into a total outage. The structure is what
-# the loader enforces; the digest is asserted by a @live test
-# (tests/test_live_eligibility_file.py) so a re-publish is REPORTED.
+# WARNED, NOT REFUSED, at load time: the Fund has re-published this file in
+# place before (July 2026, 0.4.2), and a hard digest gate would turn a benign
+# re-publish into a total outage. A silent load was the other failure — a
+# one-cell edit to a cached copy flipped nmtc_eligible unseen (0.6.2 audit). So
+# loader._warn_if_digest_differs emits a UserWarning naming the expected and
+# actual digest and the file, then continues. The structure is what the loader
+# enforces; a @live test (tests/test_live_eligibility_file.py) also asserts the
+# digest against the URL itself so a re-publish is REPORTED.
 CDFI_FUND_LIC_SHA256 = "e99f511479320419873579fc9c08dbd2fcac855ffa6c2881b784a0ebd81d2ae0"
 CDFI_FUND_LIC_BYTES = 10_290_864
 

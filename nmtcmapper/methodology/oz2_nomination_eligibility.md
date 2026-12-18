@@ -7,7 +7,9 @@
 > overturns §3's reasoning for treating S5's `0` as a final fact. Since 0.6.2 the
 > `False` is documented only as "not on S5's list", and `summary()` prints no
 > negative for it. Statements below about designations not yet existing are as of
-> this record's date and were superseded on 2026-11-05 (Notice 2026-67). See
+> this record's date and were superseded on 2026-11-05, when Treasury announced
+> the designations (Treasury press release of that date); the designated tracts
+> are listed in Notice 2026-67 (issued 2026-11-13; 2026-49 I.R.B. 1074). See
 > CHANGELOG 0.6.2.
 
 **Status:** decision document. No code, no API signatures, no tests. Written before

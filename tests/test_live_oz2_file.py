@@ -32,18 +32,31 @@ pytestmark = pytest.mark.live
 
 
 @pytest.fixture(scope="module")
-def live_oz2():
-    return load_oz2_table()
+def live_oz2(tmp_path_factory):
+    """Treasury's March file, FORCE-downloaded into a temp cache dir (0.6.2).
+    A warm ~/.nmtcmapper cache must never stand in for the URL: the 0.6.2 audit
+    showed the March third of the Notice-figure manifest, and the digest gate
+    below, passing with the network cut."""
+    import nmtcmapper.data.loader as loader
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr(loader, "CACHE_DIR", str(tmp_path_factory.mktemp("oz2-cold")))
+        return load_oz2_table(force=True)
 
 
-def test_the_pinned_digest_still_matches(): 
+def test_the_pinned_digest_still_matches(tmp_path, monkeypatch): 
     """Treasury is EXPECTED to revise this file: its Appendix sheet is named
     `..._cor` and its OOXML dcterms:created (2026-04-06) is two weeks after the
     date in its own filename (03232026). This is not a load-time gate — a hard
     digest check would turn every future correction into a total outage — it is
     the gate that REPORTS a re-publish so the counts below can be re-derived
-    deliberately rather than drifting."""
-    path = download_oz2_file()
+    deliberately rather than drifting.
+
+    0.6.2: force=True into a temp cache dir. Before, this hashed the user's warm
+    cache and passed with the network cut — it never looked at the URL."""
+    import nmtcmapper.data.loader as loader
+    monkeypatch.setattr(loader, "CACHE_DIR", str(tmp_path))
+    path = download_oz2_file(force=True)
+    assert path.parent == tmp_path
     digest = hashlib.sha256(path.read_bytes()).hexdigest()
     assert digest == OZ2_SHA256, (
         f"Treasury has re-published the OZ 2.0 file.\n"
@@ -329,6 +342,8 @@ def test_the_notice_2026_67_figures(live_oz2, tmp_path):
     designated = set(des["Census Tract Number"].str.strip().str.zfill(11))
     march = set(live_oz2.index[live_oz2["oz2_nomination_eligible"]])
     october = set(nov.index[nov["eligible_lic"].astype(int) == 1])
+    rural = set(live_oz2.index[live_oz2["oz2_rural_area_qoz"].eq(True)])
+    assert rural <= march
     added = october - march
     by_route = nov.loc[sorted(added)]
     special = (by_route["temp_displacement_elig"].astype(int) == 1) | \
@@ -340,6 +355,7 @@ def test_the_notice_2026_67_figures(live_oz2, tmp_path):
         "added_by_mfi_upper_bound": int((~special).sum()),
         "added_and_designated":     len(added & designated),
         "removed_after_march":      len(march - october),
+        "listed_rural_not_designated": len(rural - designated),
     }
     assert derived == F
     # The 128 are the §2.02(4)(b) upper-bound route, measured rather than taken

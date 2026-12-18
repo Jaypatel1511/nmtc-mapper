@@ -100,6 +100,20 @@ def _pct(value: Optional[float]) -> str:
     return f"{value * 100:.1f}%"
 
 
+# 0.6.2: the two OZ 2.0 labels of summary(). Neither may carry a designation
+# claim (no "QOZ", no "designated"): a label printed beside "✅ YES" is read as
+# the claim. These replace "OZ 2.0 Eligible:" and "Rural-Area QOZ:".
+OZ2_LIST_LABEL = "OZ 2.0 March list:"
+RURAL_STATUS_LABEL = "Rural status (OZ 2.0 list):"
+
+
+def _print_labelled(label: str, value: str) -> None:
+    """Print ``label value``, with every continuation line of ``value`` aligned
+    under the value column of THIS label (labels differ in width)."""
+    prefix = f"  {label} "
+    print(prefix + value.replace("\n", "\n" + " " * len(prefix)))
+
+
 @dataclass
 class EligibilityResult:
     """Result of a single address NMTC eligibility check.
@@ -443,51 +457,64 @@ class EligibilityResult:
         # describes Treasury's March 2026 file — a fixed publication — and says
         # nothing about designation status, in either direction. The 0.6.0 line
         # denied that any 2027 designation existed; that went false on
-        # 2026-11-05 (Notice 2026-67) and nothing installed could see it turn.
+        # 2026-11-05, when Treasury announced the designations (Treasury press
+        # release of that date; the tracts are listed in Notice 2026-67, issued
+        # 2026-11-13), and nothing installed could see it turn.
         # The withdrawn sentence is quoted in CHANGELOG 0.6.2, not here.
         # An off-list tract gets no ❌ and no "NO": Notice 2026-67 §2.02(4)-(5)
         # added 130 tracts the March file scored 0, so its 0 is not final.
+        #
+        # THE LABELS CARRY NO DESIGNATION CLAIM EITHER (0.6.2). 0.6.0 printed
+        # "Rural-Area QOZ:   ✅ YES", which read alone says the tract IS a
+        # rural-area QOZ — false for the 5,742 March-listed rural tracts that
+        # were not designated. Rendered text only: the status keys, field names
+        # and return values are unchanged. Continuation lines align under the
+        # value column of their own label.
         oz2 = self.oz2_nomination_status
         oz2_line = {
             "eligible-for-nomination":
                 "✅ YES — on Treasury's March 2026 eligible-tract list. This field\n"
-                "                    does not report 2027-2036 designation; see Notice 2026-67",
+                "does not report 2027-2036 designation; see Notice 2026-67",
             "ineligible-on-treasury-inputs":
                 "➖ NOT LISTED — not on Treasury's March 2026 eligible-tract list.\n"
-                "                    Notice 2026-67 §2.02(4)-(5) later added 130 tracts, so\n"
-                "                    this is not a final eligibility determination",
+                "Notice 2026-67 §2.02(4)-(5) later added 130 tracts, so\n"
+                "this is not a final eligibility determination",
             "ineligible-no-inputs-published":
                 "➖ NOT LISTED — not on Treasury's March 2026 eligible-tract list,\n"
-                "                    and that file published neither a poverty rate nor an\n"
-                "                    income ratio for this tract: the 0 has nothing behind it.\n"
-                "                    Notice 2026-67 §2.02(4)-(5) later added 130 tracts, so\n"
-                "                    this is not a final eligibility determination",
+                "and that file published neither a poverty rate nor an\n"
+                "income ratio for this tract: the 0 has nothing behind it.\n"
+                "Notice 2026-67 §2.02(4)-(5) later added 130 tracts, so\n"
+                "this is not a final eligibility determination",
             "refused-connecticut-scheme":
                 "🚫 REFUSED — Connecticut legacy county key (09001-09015).\n"
-                "                    Treasury keys CT on COG/planning regions\n"
-                "                    (09110-09190); the two share ZERO GEOIDs. Supply\n"
-                "                    a 09110-09190 key for a Connecticut answer.",
+                "Treasury keys CT on COG/planning regions\n"
+                "(09110-09190); the two share ZERO GEOIDs. Supply\n"
+                "a 09110-09190 key for a Connecticut answer.",
             "not-determined":
                 "❓ NOT DETERMINED — tract absent from Treasury's 85,529-row universe",
             "no-tract":
                 "❓ UNKNOWN — no census tract resolved",
         }[oz2]
-        print(f"  OZ 2.0 Eligible:  {oz2_line}")
+        _print_labelled(OZ2_LIST_LABEL, oz2_line)
         rural = self.rural_area_qoz_status
         rural_line = {
             # 0.6.2: attributed to the March 2026 file. The 0.6.0 wording called
             # an off-list tract "not one" of the eligible — false for the 130
-            # tracts Notice 2026-67 added.
+            # tracts Notice 2026-67 added. Every March-file determination carries
+            # the same designation caveat as the OZ 2.0 line.
             "rural-eligible":
-                "✅ YES — Treasury's March 2026 file determined this listed tract\n"
-                "                    is comprised entirely of a rural area",
+                "✅ YES — Treasury's March 2026 file determined this listed\n"
+                "tract is comprised entirely of a rural area. This field does\n"
+                "not report 2027-2036 designation; see Notice 2026-67",
             "not-rural-on-treasury-determination":
-                "❌ NO — on the March 2026 list, but that file determined it is not\n"
-                "                    comprised entirely of a rural area",
+                "❌ NO — on the March 2026 list, but that file determined it\n"
+                "is not comprised entirely of a rural area. This field does\n"
+                "not report 2027-2036 designation; see Notice 2026-67",
             "not-determined-not-an-eligible-lic":
-                "❓ NOT DETERMINED — Treasury's March 2026 file determines rural\n"
-                "                    status only for tracts on its eligible list, and this\n"
-                "                    tract is not on it",
+                "❓ NOT DETERMINED — Treasury's March 2026 file determines\n"
+                "rural status only for tracts on its eligible list, and this\n"
+                "tract is not on it. This field does not report 2027-2036\n"
+                "designation; see Notice 2026-67",
             "refused-connecticut-scheme":
                 "🚫 REFUSED — Connecticut legacy county key (see above)",
             "not-determined":
@@ -495,7 +522,7 @@ class EligibilityResult:
             "no-tract":
                 "❓ UNKNOWN — no census tract resolved",
         }[rural]
-        print(f"  Rural-Area QOZ:   {rural_line}")
+        _print_labelled(RURAL_STATUS_LABEL, rural_line)
         print()
 
 
