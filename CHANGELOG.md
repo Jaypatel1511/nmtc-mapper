@@ -2,7 +2,7 @@
 
 All notable changes to nmtc-mapper are documented here.
 
-## [0.6.2] — 2026-12-18
+## [0.6.2] — 2026-12-21
 
 **Withdrawal release, not a data or capability release.** It withdraws OZ 2.0
 text that has been false since 2026-11-05, narrows what the OZ 2.0 field is
