@@ -100,6 +100,20 @@ def _pct(value: Optional[float]) -> str:
     return f"{value * 100:.1f}%"
 
 
+# 0.6.2: the two OZ 2.0 labels of summary(). Neither may carry a designation
+# claim (no "QOZ", no "designated"): a label printed beside "✅ YES" is read as
+# the claim. These replace "OZ 2.0 Eligible:" and "Rural-Area QOZ:".
+OZ2_LIST_LABEL = "OZ 2.0 March list:"
+RURAL_STATUS_LABEL = "Rural status (OZ 2.0 list):"
+
+
+def _print_labelled(label: str, value: str) -> None:
+    """Print ``label value``, with every continuation line of ``value`` aligned
+    under the value column of THIS label (labels differ in width)."""
+    prefix = f"  {label} "
+    print(prefix + value.replace("\n", "\n" + " " * len(prefix)))
+
+
 @dataclass
 class EligibilityResult:
     """Result of a single address NMTC eligibility check.
@@ -144,20 +158,27 @@ class EligibilityResult:
       **THIS RESULT NOW CARRIES TWO FIELDS WHOSE NAMES BOTH START "OZ" AND WHOSE
       ``False`` MEAN OPPOSITE THINGS.** ``is_opportunity_zone`` is OZ 1.0 and can
       never return ``False`` at all; ``is_oz2_nomination_eligible`` is OZ 2.0 and
-      its ``False`` is a real published fact about 60,197 tracts. They are
+      its ``False`` is a real fact about a published file. They are
       different programs on different tract schemes: OZ 1.0 designations are
       2010-basis, OZ 2.0 eligibility is 2020-basis on the 2024 TIGER vintage.
       Neither field is a substitute for the other and no code should treat them
       as versions of one answer. Read ``opportunity_zone_status`` and
       ``oz2_nomination_status``.
 
-      Nothing here is a DESIGNATION. No tract has been designated a 2027 QOZ and
-      none can be yet: nominations close 2026-09-28 (2026-10-28 with the
-      §1400Z-1(b)(2) extension) and the Secretary's consideration period runs to
-      2026-12-28 at the latest. ``True`` means "eligible to be nominated", and a
-      State may designate only 25% of its LICs (25 tracts where it has fewer than
-      100), so a State's eligible tracts materially exceed what it may ever
-      designate. ``True`` is not "will be an OZ".
+      WHAT ``is_oz2_nomination_eligible`` MEANS (redefined in 0.6.2; type and
+      values unchanged). It reports MEMBERSHIP IN TREASURY'S MARCH 2026
+      ELIGIBLE-TRACT FILE (``OZ2-Eligible-LIC-Tracts-Data-Transparency-03232026``):
+      ``True`` = that file published ``eligible_lic = 1`` for the tract;
+      ``False`` = it published ``0``; ``None`` = the tract has no row in it (or
+      the key is refused). That is all it can support. It is NOT a final
+      determination of eligibility for nomination: Notice 2026-67 §2.02(4)-(5)
+      later recognised further tracts as LICs eligible for nomination that the
+      March file scored 0, so a ``False`` here does not rule a tract out.
+
+      It does NOT report 2027-2036 QOZ designation, in either direction. The
+      designated tracts are listed in the Appendix to Notice 2026-67; this
+      package does not load that list, and nothing in this result should be read
+      as saying whether a tract is or is not a 2027 QOZ.
     - ``is_nmtc_native_area`` IS REMOVED. It was never obtainable — the CDFI Fund
       publishes no tract-keyed NMTC native-area resource, and AIANNH entities
       carry four-digit GEOIDs with no state or county component, so they cannot
@@ -190,15 +211,20 @@ class EligibilityResult:
     is_opportunity_zone: Optional[bool] = None
     tract_found: bool = True
 
-    # ── OZ 2.0 nomination eligibility (0.6.0) ────────────────────────────────
+    # ── OZ 2.0 (0.6.0; redefined in 0.6.2) ───────────────────────────────────
     # A DIFFERENT PROGRAM FROM is_opportunity_zone, WITH THE OPPOSITE False.
     # Read oz2_nomination_status / rural_area_qoz_status, never truthiness.
+    # MEMBERSHIP IN TREASURY'S MARCH 2026 ELIGIBLE-TRACT FILE — not a final
+    # eligibility determination and not a designation flag. See the class
+    # docstring.
     is_oz2_nomination_eligible: Optional[bool] = None
+    # Rural status as the March 2026 file determines it, for tracts ON that list.
     is_rural_area_qoz_eligible: Optional[bool] = None
-    # PROVENANCE, NOT A VERDICT. True when Treasury published eligible_lic = 0
-    # for a tract whose poverty_rate AND mfi_ratio are both blank — i.e. a 0
-    # produced with no measurable input. 1,080 live rows. It qualifies the False
-    # above; it is not itself an eligibility answer. See oz2_nomination_status.
+    # PROVENANCE, NOT A VERDICT. True when the March 2026 file published
+    # eligible_lic = 0 for a tract whose poverty_rate AND mfi_ratio are both
+    # blank — a 0 produced with no measurable input. 1,080 rows. It qualifies the
+    # False above; it is not itself an eligibility answer. See
+    # oz2_nomination_status.
     oz2_inputs_missing: Optional[bool] = None
 
     @property
@@ -244,19 +270,29 @@ class EligibilityResult:
 
     @property
     def oz2_nomination_status(self) -> str:
-        """OZ 2.0 nomination-eligibility status. READ THIS, NOT THE BOOLEAN.
+        """OZ 2.0 March-2026-list status. READ THIS, NOT THE BOOLEAN.
 
         eligible-for-nomination / ineligible-on-treasury-inputs /
         ineligible-no-inputs-published / refused-connecticut-scheme /
         not-determined / no-tract
 
+        THE KEYS ARE 0.6.0 API AND ARE KEPT; WHAT THEY MEAN IS NARROWER THAN
+        THEIR NAMES (0.6.2). Every value describes Treasury's MARCH 2026
+        eligible-tract file and nothing later. ``eligible-for-nomination`` =
+        on that list. The two ``ineligible-*`` values = published 0 in that
+        file — NOT a final determination: Notice 2026-67 §2.02(4)-(5) later
+        recognised 130 tracts the March file scored 0 as LICs eligible for
+        nomination, by methods applied to every off-list tract. No value reports
+        2027-2036 designation in either direction. ``summary()`` renders the
+        narrow meaning; read it, not the key names.
+
         Six values because ``is_oz2_nomination_eligible`` has three and two of
         them are not one fact each:
 
-        * ``ineligible-on-treasury-inputs`` — Treasury scored the tract on the
-          2020-2024 ACS / 2020 DECIA and published 0. A real published negative.
-        * ``ineligible-no-inputs-published`` — Treasury published 0 for a tract
-          whose poverty_rate AND mfi_ratio are BOTH blank. 1,080 live rows,
+        * ``ineligible-on-treasury-inputs`` — the March file scored the tract on
+          the 2020-2024 ACS / 2020 DECIA and published 0.
+        * ``ineligible-no-inputs-published`` — the March file published 0 for a
+          tract whose poverty_rate AND mfi_ratio are BOTH blank. 1,080 rows,
           1,047 of them reachable through this package's own tract universe. The
           value is still ``False``, because 0 is what Treasury published and this
           package does not overrule a federal determination — but it is a 0 with
@@ -295,10 +331,13 @@ class EligibilityResult:
 
         ``not-determined-not-an-eligible-lic`` is its own value because it is the
         overwhelmingly common ``None`` (60,197 rows) and it is NOT ignorance:
-        Treasury populates rural_status for the whole 85,529-row universe, but
-        its rural methodology determines rural status over ELIGIBLE tracts only.
-        20,377 ineligible tracts carry rural_status = 1 and this package reports
-        none of them, because a populated column is not a published determination.
+        Treasury populates rural_status for the whole 85,529-row universe of its
+        March 2026 file, but its rural methodology determines rural status over
+        LISTED (eligible_lic = 1) tracts only. 20,377 off-list tracts carry
+        rural_status = 1 and this package reports none of them, because a
+        populated column is not a published determination. (0.6.2: the key's
+        "not-an-eligible-lic" means "not on the March 2026 list" — see
+        ``oz2_nomination_status``.)
         """
         if self.tract_id is None:
             return "no-tract"
@@ -413,38 +452,69 @@ class EligibilityResult:
         # and refused tract. The Connecticut refusal is printed IN FULL rather
         # than collapsed into "unknown"; a silent None for an entire state is the
         # failure this block exists to prevent.
+        #
+        # 0.6.2: EVERY LINE HERE MUST STAY TRUE ON ANY FUTURE DATE. Each one
+        # describes Treasury's March 2026 file — a fixed publication — and says
+        # nothing about designation status, in either direction. The 0.6.0 line
+        # denied that any 2027 designation existed; that went false on
+        # 2026-11-05, when Treasury announced the designations (Treasury press
+        # release of that date; the tracts are listed in Notice 2026-67, issued
+        # 2026-11-13), and nothing installed could see it turn.
+        # The withdrawn sentence is quoted in CHANGELOG 0.6.2, not here.
+        # An off-list tract gets no ❌ and no "NO": Notice 2026-67 §2.02(4)-(5)
+        # added 130 tracts the March file scored 0, so its 0 is not final.
+        #
+        # THE LABELS CARRY NO DESIGNATION CLAIM EITHER (0.6.2). 0.6.0 printed
+        # "Rural-Area QOZ:   ✅ YES", which read alone says the tract IS a
+        # rural-area QOZ — false for the 5,742 March-listed rural tracts that
+        # were not designated. Rendered text only: the status keys, field names
+        # and return values are unchanged. Continuation lines align under the
+        # value column of their own label.
         oz2 = self.oz2_nomination_status
         oz2_line = {
             "eligible-for-nomination":
-                "✅ YES — eligible to be NOMINATED as a 2027 QOZ (not designated;\n"
-                "                    no tract is designated yet)",
+                "✅ YES — on Treasury's March 2026 eligible-tract list. This field\n"
+                "does not report 2027-2036 designation; see Notice 2026-67",
             "ineligible-on-treasury-inputs":
-                "❌ NO — not an eligible LIC on the 2020-2024 ACS / 2020 DECIA\n"
-                "                    inputs Treasury used",
+                "➖ NOT LISTED — not on Treasury's March 2026 eligible-tract list.\n"
+                "Notice 2026-67 §2.02(4)-(5) later added 130 tracts, so\n"
+                "this is not a final eligibility determination",
             "ineligible-no-inputs-published":
-                "❌ NO (published) — but Treasury had NO poverty and NO income\n"
-                "                    data for this tract; the 0 has nothing behind it",
+                "➖ NOT LISTED — not on Treasury's March 2026 eligible-tract list,\n"
+                "and that file published neither a poverty rate nor an\n"
+                "income ratio for this tract: the 0 has nothing behind it.\n"
+                "Notice 2026-67 §2.02(4)-(5) later added 130 tracts, so\n"
+                "this is not a final eligibility determination",
             "refused-connecticut-scheme":
                 "🚫 REFUSED — Connecticut legacy county key (09001-09015).\n"
-                "                    Treasury keys CT on COG/planning regions\n"
-                "                    (09110-09190); the two share ZERO GEOIDs. Supply\n"
-                "                    a 09110-09190 key for a Connecticut answer.",
+                "Treasury keys CT on COG/planning regions\n"
+                "(09110-09190); the two share ZERO GEOIDs. Supply\n"
+                "a 09110-09190 key for a Connecticut answer.",
             "not-determined":
                 "❓ NOT DETERMINED — tract absent from Treasury's 85,529-row universe",
             "no-tract":
                 "❓ UNKNOWN — no census tract resolved",
         }[oz2]
-        print(f"  OZ 2.0 Eligible:  {oz2_line}")
+        _print_labelled(OZ2_LIST_LABEL, oz2_line)
         rural = self.rural_area_qoz_status
         rural_line = {
+            # 0.6.2: attributed to the March 2026 file. The 0.6.0 wording called
+            # an off-list tract "not one" of the eligible — false for the 130
+            # tracts Notice 2026-67 added. Every March-file determination carries
+            # the same designation caveat as the OZ 2.0 line.
             "rural-eligible":
-                "✅ YES — Treasury determined this eligible tract is comprised\n"
-                "                    entirely of a rural area",
+                "✅ YES — Treasury's March 2026 file determined this listed\n"
+                "tract is comprised entirely of a rural area. This field does\n"
+                "not report 2027-2036 designation; see Notice 2026-67",
             "not-rural-on-treasury-determination":
-                "❌ NO — eligible, but not comprised entirely of a rural area",
+                "❌ NO — on the March 2026 list, but that file determined it\n"
+                "is not comprised entirely of a rural area. This field does\n"
+                "not report 2027-2036 designation; see Notice 2026-67",
             "not-determined-not-an-eligible-lic":
-                "❓ NOT DETERMINED — Treasury determines rural status only for\n"
-                "                    ELIGIBLE tracts, and this tract is not one",
+                "❓ NOT DETERMINED — Treasury's March 2026 file determines\n"
+                "rural status only for tracts on its eligible list, and this\n"
+                "tract is not on it. This field does not report 2027-2036\n"
+                "designation; see Notice 2026-67",
             "refused-connecticut-scheme":
                 "🚫 REFUSED — Connecticut legacy county key (see above)",
             "not-determined":
@@ -452,7 +522,7 @@ class EligibilityResult:
             "no-tract":
                 "❓ UNKNOWN — no census tract resolved",
         }[rural]
-        print(f"  Rural-Area QOZ:   {rural_line}")
+        _print_labelled(RURAL_STATUS_LABEL, rural_line)
         print()
 
 

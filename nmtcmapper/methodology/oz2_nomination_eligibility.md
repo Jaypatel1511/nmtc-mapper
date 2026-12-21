@@ -1,5 +1,17 @@
 # Opportunity Zone 2.0 — methodology for the 0.5.0 restoration
 
+> **Erratum, 0.6.2 (2026-12-18). This record is kept as written; read it with
+> this note.** Notice 2026-67 §2.02(4)-(5) recognised 130 tracts that the March
+> 2026 data-transparency file (S5) scored `eligible_lic = 0` as LICs eligible for
+> nomination, and §2.02(5)(a) applied those methods to every off-list tract. That
+> overturns §3's reasoning for treating S5's `0` as a final fact. Since 0.6.2 the
+> `False` is documented only as "not on S5's list", and `summary()` prints no
+> negative for it. Statements below about designations not yet existing are as of
+> this record's date and were superseded on 2026-11-05, when Treasury announced
+> the designations (Treasury press release of that date); the designated tracts
+> are listed in Notice 2026-67 (issued 2026-11-13; 2026-49 I.R.B. 1074). See
+> CHANGELOG 0.6.2.
+
 **Status:** decision document. No code, no API signatures, no tests. Written before
 implementation, per the portfolio rule for eligibility determinations under a federal
 tax credit.

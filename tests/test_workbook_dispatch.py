@@ -228,3 +228,53 @@ def test_cache_filename_no_longer_claims_xlsb():
     """The Fund publishes an .xlsx today. The cache name records that — and the
     loader never trusts it either way (see the dispatch tests above)."""
     assert loader.ELIGIBILITY_CACHE_FILENAME.endswith(".xlsx")
+
+
+# ── 0.6.2: the pinned digest WARNS on load, never refuses ────────────────────
+# The 0.6.2 audit flipped one cell in a cached copy of the real file and the
+# load turned 01015002101 from nmtc_eligible=True to False with nothing on
+# screen. A refusal would make every in-place re-publish an outage, so the
+# contract is: a UserWarning naming expected digest, actual digest and path —
+# and the load continues. The pinned constant is swapped for the digest of a
+# synthetic workbook so this runs offline; tests/test_live_eligibility_file.py
+# proves the same two cases against the real 10,290,864 bytes.
+
+def _digest_warnings(record):
+    return [w for w in record if issubclass(w.category, UserWarning)
+            and "digest mismatch" in str(w.message)]
+
+
+def test_pristine_eligibility_bytes_load_without_a_digest_warning(tmp_path, monkeypatch):
+    import hashlib, warnings
+    p = _write_xlsx(tmp_path / "cached.xlsx", [BANNER_ROW] + _fixture_rows())
+    monkeypatch.setattr(loader, "CDFI_FUND_LIC_SHA256",
+                        hashlib.sha256(p.read_bytes()).hexdigest())
+    monkeypatch.setattr(loader, "download_eligibility_file", lambda force=False: p)
+    with warnings.catch_warnings(record=True) as record:
+        warnings.simplefilter("always")
+        df = _load_eligibility_table()
+    assert len(df) == ELIGIBILITY_MIN_ROWS + 52
+    assert _digest_warnings(record) == []
+
+
+def test_a_one_byte_append_warns_with_both_digests_and_the_path_and_still_loads(
+        tmp_path, monkeypatch):
+    """MUTATION: delete the `_warn_if_digest_differs(path)` call in
+    loader._load_eligibility_table -> red (no warning)."""
+    import hashlib, warnings
+    p = _write_xlsx(tmp_path / "cached.xlsx", [BANNER_ROW] + _fixture_rows())
+    pinned = hashlib.sha256(p.read_bytes()).hexdigest()
+    with open(p, "ab") as fh:
+        fh.write(b"X")
+    actual = hashlib.sha256(p.read_bytes()).hexdigest()
+    assert actual != pinned
+    monkeypatch.setattr(loader, "CDFI_FUND_LIC_SHA256", pinned)
+    monkeypatch.setattr(loader, "download_eligibility_file", lambda force=False: p)
+    with warnings.catch_warnings(record=True) as record:
+        warnings.simplefilter("always")
+        df = _load_eligibility_table()
+    assert len(df) == ELIGIBILITY_MIN_ROWS + 52, "a digest mismatch must not refuse the load"
+    hits = _digest_warnings(record)
+    assert len(hits) == 1, [str(w.message) for w in record]
+    msg = str(hits[0].message)
+    assert pinned in msg and actual in msg and str(p) in msg

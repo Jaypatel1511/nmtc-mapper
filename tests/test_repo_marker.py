@@ -99,7 +99,9 @@ EXPECTED_REPO_GATES = {
     "test_oz2.py": {
         # _DOC_FILES = README.md + CHANGELOG.md
         "test_no_oz2_figure_is_hand_typed",
-        "test_oz2_prose_never_calls_an_eligible_tract_designated",
+        # 0.6.2: replaced test_oz2_prose_never_calls_an_eligible_tract_designated;
+        # reads README.md and nmtcmapper/**/*.py
+        "test_oz2_prose_asserts_no_designation_status",
         "test_oz2_prose_does_not_say_the_window_closes_in_september",
         "test_column_two_is_never_called_the_lic_column_without_its_qualifier",
         # nmtcmapper/**/*.py and CHANGELOG.md

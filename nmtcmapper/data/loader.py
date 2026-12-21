@@ -4,8 +4,10 @@ Builds a lookup table of the FULL census-tract universe (85,395 tracts: 35,335
 eligible + 50,060 ineligible), each carrying an explicit YES/NO LIC flag. A
 tract ABSENT from this table is therefore unknown/indeterminate, not ineligible.
 """
+import hashlib
 import os
 import re
+import warnings
 import zipfile
 import requests
 import pandas as pd
@@ -18,7 +20,7 @@ from nmtcmapper.exceptions import (
     OZ2DataError, OZ2DownloadError, OZ2ParseError, OZ2SchemaError,
 )
 from nmtcmapper.data.schema import (
-    CACHE_DIR, CDFI_FUND_LIC_URL_2020,
+    CACHE_DIR, CDFI_FUND_LIC_URL_2020, CDFI_FUND_LIC_SHA256,
     ELIGIBILITY_XLSB_SHEET, ELIGIBILITY_XLSB_COLUMN_COUNT,
     ELIGIBILITY_XLSB_EXPECTED_HEADERS, ELIGIBILITY_MIN_ROWS,
     ELIGIBILITY_HEADER_SEARCH_ROWS,
@@ -318,7 +320,7 @@ def _load_eligibility_table(force: bool = False) -> pd.DataFrame:
         # bytes. (0.5.0 deleted a generic-workbook `else` branch here as
         # structurally unreachable dead code keyed on `path.suffix`; this is
         # not that branch coming back — nothing here consults the suffix.)
-        return _load_eligibility_workbook(path)
+        table = _load_eligibility_workbook(path)
     except EligibilityDataError:
         raise
     except ImportError:
@@ -334,6 +336,38 @@ def _load_eligibility_table(force: bool = False) -> pd.DataFrame:
             f"on the network path — not a stale cache. You can delete "
             f"{path.parent} to start clean; nothing in it is user data."
         ) from e
+    _warn_if_digest_differs(path)
+    return table
+
+
+def _warn_if_digest_differs(path: Path) -> None:
+    """WARN — never refuse — when the bytes just loaded are not the bytes this
+    release verified (0.6.2).
+
+    Refusing would turn every in-place CDFI Fund re-publish (it has happened:
+    July 2026, see 0.4.2) into a total outage. Staying silent let a one-cell edit
+    to a cached copy flip ``nmtc_eligible`` with nothing on screen (0.6.2 audit).
+    So the load continues, after a ``UserWarning`` that names the expected digest,
+    the actual digest and the file, whether the bytes came from the cache or a
+    fresh download. Runs only after the workbook parsed, so it describes the
+    bytes actually in use.
+    """
+    h = hashlib.sha256()
+    with open(path, "rb") as fh:
+        for chunk in iter(lambda: fh.read(1 << 20), b""):
+            h.update(chunk)
+    actual = h.hexdigest()
+    if actual != CDFI_FUND_LIC_SHA256:
+        warnings.warn(
+            f"NMTC eligibility file digest mismatch: expected SHA-256 "
+            f"{CDFI_FUND_LIC_SHA256}, got {actual}, file {path}. The answers "
+            f"below come from bytes this release did not verify — either the "
+            f"CDFI Fund re-published the file, or the cached copy was altered. "
+            f"Delete {path} to re-download; if the mismatch persists, the Fund "
+            f"re-published and every figure must be re-derived.",
+            UserWarning,
+            stacklevel=2,
+        )
 
 
 # Both containers this loader accepts are OOXML ZIPs; the ONE member that
@@ -982,7 +1016,11 @@ def load_oz2_table(force: bool = False) -> pd.DataFrame:
     """Load Treasury's OZ 2.0 table, indexed by 11-digit GEOID.
 
     Columns:
-      ``oz2_nomination_eligible``  bool  — Treasury's ``eligible_lic``, 1/0
+      ``oz2_nomination_eligible``  bool  — Treasury's ``eligible_lic``, 1/0, in
+                                   the MARCH 2026 file: list membership, not a
+                                   final eligibility determination (Notice
+                                   2026-67 §2.02(4)-(5) later added tracts this
+                                   file scored 0) and not a designation (0.6.2)
       ``oz2_rural_area_qoz``       Optional[bool] — ``rural_status``, RESTRICTED
                                    to ``eligible_lic == 1``; None otherwise
       ``oz2_inputs_missing``       bool  — both poverty_rate AND mfi_ratio blank

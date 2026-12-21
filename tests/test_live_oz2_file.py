@@ -32,18 +32,31 @@ pytestmark = pytest.mark.live
 
 
 @pytest.fixture(scope="module")
-def live_oz2():
-    return load_oz2_table()
+def live_oz2(tmp_path_factory):
+    """Treasury's March file, FORCE-downloaded into a temp cache dir (0.6.2).
+    A warm ~/.nmtcmapper cache must never stand in for the URL: the 0.6.2 audit
+    showed the March third of the Notice-figure manifest, and the digest gate
+    below, passing with the network cut."""
+    import nmtcmapper.data.loader as loader
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr(loader, "CACHE_DIR", str(tmp_path_factory.mktemp("oz2-cold")))
+        return load_oz2_table(force=True)
 
 
-def test_the_pinned_digest_still_matches(): 
+def test_the_pinned_digest_still_matches(tmp_path, monkeypatch): 
     """Treasury is EXPECTED to revise this file: its Appendix sheet is named
     `..._cor` and its OOXML dcterms:created (2026-04-06) is two weeks after the
     date in its own filename (03232026). This is not a load-time gate — a hard
     digest check would turn every future correction into a total outage — it is
     the gate that REPORTS a re-publish so the counts below can be re-derived
-    deliberately rather than drifting."""
-    path = download_oz2_file()
+    deliberately rather than drifting.
+
+    0.6.2: force=True into a temp cache dir. Before, this hashed the user's warm
+    cache and passed with the network cut — it never looked at the URL."""
+    import nmtcmapper.data.loader as loader
+    monkeypatch.setattr(loader, "CACHE_DIR", str(tmp_path))
+    path = download_oz2_file(force=True)
+    assert path.parent == tmp_path
     digest = hashlib.sha256(path.read_bytes()).hexdigest()
     assert digest == OZ2_SHA256, (
         f"Treasury has re-published the OZ 2.0 file.\n"
@@ -283,3 +296,75 @@ def test_live_territory_tracts_get_a_real_oz2_answer_and_no_nmtc_answer(live_oz2
         ), geoid
         assert r.is_oz2_nomination_eligible is not None, geoid
     assert seen == 4, f"only {seen}/4 territory specimens present in the live file"
+
+
+# ── 0.6.2: the Notice 2026-67 figures quoted by the CHANGELOG correction ─────
+# The package does not load either file below (a designation flag and the
+# Oct-30 eligibility re-source are 0.7.0 scope). This gate exists only so that
+# the figures the 0.6.2 correction PRINTS are derived from Treasury's bytes and
+# not typed — the same prose -> manifest -> Treasury seam as the figures above.
+# Digests recorded 2026-12-18; a mismatch reports a re-publish.
+TREASURY_OCT30_ELIGIBLE = {
+    "url": "https://home.treasury.gov/system/files/131/"
+           "OZ2-Eligible-Tracts-Data-Transparency-10302026.xlsx",
+    "sha256": "04c628ffa3083427ff49c4bb2f559c9de191ea73a2d3d4aacdc8cffbdfa2fa74",
+    "sheet": "oz2_for_data_transparency",
+}
+TREASURY_OCT30_DESIGNATIONS = {
+    "url": "https://home.treasury.gov/system/files/131/"
+           "OZ2-Designations-2027-Data-Transparency-10302026.xlsx",
+    "sha256": "0e385e630433d6a5a39b7750b5ddf4cc9fcd54bcb213cb6ef21effe4f01b6672",
+    "sheet": "oz2_designations",
+}
+
+
+def _fetch(spec, tmp_path):
+    import requests
+    resp = requests.get(spec["url"], timeout=120)
+    assert resp.status_code == 200, f"{spec['url']} -> HTTP {resp.status_code}"
+    digest = hashlib.sha256(resp.content).hexdigest()
+    assert digest == spec["sha256"], (
+        f"Treasury re-published {spec['url']}\n  pinned: {spec['sha256']}\n"
+        f"  live  : {digest}\nRe-derive OZ2_NOTICE_2026_67_FIGURES before shipping.")
+    p = tmp_path / spec["url"].rsplit("/", 1)[1]
+    p.write_bytes(resp.content)
+    return p
+
+
+def test_the_notice_2026_67_figures(live_oz2, tmp_path):
+    import pandas as pd
+    from tests.test_oz2 import OZ2_NOTICE_2026_67_FIGURES as F
+    nov = pd.read_excel(_fetch(TREASURY_OCT30_ELIGIBLE, tmp_path),
+                        sheet_name=TREASURY_OCT30_ELIGIBLE["sheet"], dtype=str)
+    des = pd.read_excel(_fetch(TREASURY_OCT30_DESIGNATIONS, tmp_path),
+                        sheet_name=TREASURY_OCT30_DESIGNATIONS["sheet"], dtype=str)
+    nov = nov.set_index(nov["census_tract_number"].str.strip().str.zfill(11))
+    designated = set(des["Census Tract Number"].str.strip().str.zfill(11))
+    march = set(live_oz2.index[live_oz2["oz2_nomination_eligible"]])
+    october = set(nov.index[nov["eligible_lic"].astype(int) == 1])
+    rural = set(live_oz2.index[live_oz2["oz2_rural_area_qoz"].eq(True)])
+    assert rural <= march
+    added = october - march
+    by_route = nov.loc[sorted(added)]
+    special = (by_route["temp_displacement_elig"].astype(int) == 1) | \
+              (by_route["post_surv_occ_elig"].astype(int) == 1)
+    derived = {
+        "designated_2027":          len(designated),
+        "designated_on_march_list": len(designated & march),
+        "added_after_march":        len(added),
+        "added_by_mfi_upper_bound": int((~special).sum()),
+        "added_and_designated":     len(added & designated),
+        "removed_after_march":      len(march - october),
+        "listed_rural_not_designated": len(rural - designated),
+    }
+    assert derived == F
+    # The 128 are the §2.02(4)(b) upper-bound route, measured rather than taken
+    # as "the remainder": MFI unreported, ACS upper bound under 70% (the
+    # Oct-30 file reports these ratios in PERCENT, unlike the March file).
+    ub_rows = by_route[~special]
+    assert int(ub_rows["mfi"].isna().sum()) == F["added_by_mfi_upper_bound"]
+    assert int((pd.to_numeric(ub_rows["mfi_ub_ratio"]) < 70).sum()) == F["added_by_mfi_upper_bound"]
+    # The three named tracts the CHANGELOG and the BUILD evidence use.
+    assert "15009031404" in added and nov.loc["15009031404", "temp_displacement_elig"] == "1"
+    assert "36081017101" in added and nov.loc["36081017101", "post_surv_occ_elig"] == "1"
+    assert "01001020700" in (designated & march)

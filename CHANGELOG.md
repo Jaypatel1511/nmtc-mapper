@@ -2,6 +2,147 @@
 
 All notable changes to nmtc-mapper are documented here.
 
+## [0.6.2] — 2026-12-21
+
+**Withdrawal release, not a data or capability release.** It withdraws OZ 2.0
+text that has been false since 2026-11-05, narrows what the OZ 2.0 field is
+documented to mean so the field can be read honestly, and restores a cold
+install. No boolean, no status key and no NMTC figure changes; two rendered
+labels and one load-time warning do.
+
+### Correction — a withdrawn sentence
+
+From 0.6.0 through 0.6.1, `summary()` printed this for every tract on Treasury's
+March 2026 OZ 2.0 eligible-tract file (`is_oz2_nomination_eligible is True`,
+25,332 tracts):
+
+    OZ 2.0 Eligible:  ✅ YES — eligible to be NOMINATED as a 2027 QOZ (not designated;
+                      no tract is designated yet)
+
+**It became false on 2026-11-05**, when Treasury announced the designations
+(Treasury press release of that date); the designated tracts are listed in Notice
+2026-67 (issued 2026-11-13; 2026-49 I.R.B. 1074) — 6,576 tracts, designated as
+2027 QOZs for 2027-2036. **6,561 of the
+25,332 tracts that printed this line were among them**, and for those 6,561 both
+"not designated" and "no tract is designated yet" were false; for the rest, the
+second clause was. The same claim was in the README's OZ 2.0 section ("No tract
+has been designated a 2027 QOZ and none can be yet") and the `EligibilityResult`
+docstring, and a test (`test_oz2_prose_never_calls_an_eligible_tract_designated`)
+protected it. It was a sentence about the outside world's current state, with no
+date on it, in a permanent artifact; nothing in an installed copy could see it
+turn.
+
+**Withdrawn with it — the off-list negatives.** For the 60,197 tracts the March
+file scored 0, 0.6.0 and 0.6.1 printed `❌ NO — not an eligible LIC on the
+2020-2024 ACS / 2020 DECIA inputs Treasury used`, or `❌ NO (published) — but
+Treasury had NO poverty and NO income data for this tract` for the 1,080 with no
+inputs, and the Rural-Area QOZ line said such a tract "is not one" of the
+eligible. Notice 2026-67 §2.02(4)-(5) later recognised **130** of those tracts as
+LICs eligible for nomination — 128 by an ACS upper bound on median family income,
+Maui 15009031404 by temporary displacement, Queens 36081017101 (one of the 1,080)
+by post-survey occupancy — and 15 of the 130 were designated. §2.02(5)(a) applied
+those methods to *every* off-list tract, which **overturns** the reasoning the
+0.6.0 methodology (§3, Q1) gave for treating the March file's 0 as a final fact:
+that a State's §5.04 route did not put in question the file's arithmetic on the
+inputs it scored. The `False` is still what the March file published; it is no
+longer described as more than that.
+
+**Now.** `is_oz2_nomination_eligible` is documented as membership in Treasury's
+March 2026 eligible-tract file — not eligibility for nomination, and not
+designation. Type and values are unchanged, as are the six
+`oz2_nomination_status` keys; the docstrings say how narrowly to read them.
+Every OZ 2.0 line `summary()` renders now describes that fixed file and asserts
+nothing about designation, in either direction — and neither do the **labels**,
+which are renamed (rendered text only; status keys, field names and return values
+are untouched):
+
+    OZ 2.0 March list: ✅ YES — on Treasury's March 2026 eligible-tract list. This field
+                       does not report 2027-2036 designation; see Notice 2026-67
+    Rural status (OZ 2.0 list): ✅ YES — Treasury's March 2026 file determined this listed
+                                tract is comprised entirely of a rural area. This field does
+                                not report 2027-2036 designation; see Notice 2026-67
+
+    OZ 2.0 March list: ➖ NOT LISTED — not on Treasury's March 2026 eligible-tract list.
+                       Notice 2026-67 §2.02(4)-(5) later added 130 tracts, so
+                       this is not a final eligibility determination
+
+(the no-inputs variant adds that the March file published neither a poverty rate
+nor an income ratio, so its 0 has nothing behind it). The rural-status lines are
+attributed to the March file and carry the same designation caveat. The
+Connecticut refusal is unchanged.
+
+**Why the labels changed.** The old labels were `OZ 2.0 Eligible:` and
+`Rural-Area QOZ:`. Printed beside `✅ YES`, the second one reads as "this tract
+is a rural-area QOZ" — false for the 5,742 tracts on the March list that the
+March file determined rural and that were not designated. The audit of this
+release found it after the withdrawn sentences had been rewritten; the label was
+the one claim the first draft left standing.
+
+### Load-time digest warning
+
+Loading the CDFI Fund eligibility file now hashes the bytes in use — cached or
+freshly downloaded — and, if they are not `CDFI_FUND_LIC_SHA256`, emits a
+`UserWarning` naming the expected digest, the actual digest and the file path,
+**then continues**. Refusing would turn every in-place re-publish by the Fund
+into an outage; loading silently let a one-cell edit to a cached copy flip a
+tract's `nmtc_eligible` from `True` to `False` with nothing on screen (shown in
+the audit of this release). The pristine file loads without a warning. Deleting
+the cached file and re-running tells a local alteration (the warning goes away)
+from a re-publish (it stays).
+
+**Not affected — stated as explicitly as what is.** NMTC eligibility
+(`nmtc_eligible`, `eligibility_status`), distress (`distress_level`,
+`severe_distress`, `deep_distress`) and every other CDFI Fund field are
+unchanged, and so is the 2018 Opportunity Zone field (`is_opportunity_zone`,
+`opportunity_zone_status`) and its rendered line. The M7 invariants were
+re-derived from a cold install of the built wheel: 85,395 tracts, 35,335
+eligible, distress ineligible 50,060 / lic 14,153 / severe 13,121 / deep 8,061,
+01013953500 unchanged, 2018 OZ set 8,764.
+
+**Gates.** The withdrawn test is replaced by three. (a) No rendered OZ 2.0 or
+rural-status text for any of the six statuses — labels included — asserts
+designation status: `designat*` in any form, `yet`, `will be`, `2027 QOZ`,
+`QOZs named`, `selected` and any `QOZ` noun are banned, with one exemption, the
+exact field-caveat sentence. (b) No rendered OZ 2.0 or rural-status line for an
+off-list tract carries ❌, ✗, ✘, 🚫, the word "no", INELIGIBLE or NOT ELIGIBLE;
+🚫 is legal only on the Connecticut refusal, and that exception is asserted.
+(c) The README's and package source's OZ 2.0 prose asserts no designation
+status. Each was mutation-proven by an in-place rewrite of the shipped
+`checker.py` — among them the audit's four rewrites ("🚫 INELIGIBLE",
+"✗ NOT ELIGIBLE", "one of the 2027 QOZs named in Notice 2026-67", "selected as
+a 2027 QOZ"), which passed the first draft's gates, and restoring the
+`Rural-Area QOZ:` label. The Notice figures quoted above are in a manifest
+(`OZ2_NOTICE_2026_67_FIGURES`) that a `@live` test re-derives from Treasury's
+2026-10-30 eligible-tract and designation files; the package itself loads
+neither. That test, and the March-file digest test, now force-download into a
+temporary directory: before, both read the user's warm cache and the digest
+test passed with the network cut.
+
+**Deferred to 0.7.0, with its methodology written first:** a designation flag;
+re-sourcing eligibility to Treasury's 2026-10-30 file (which adds the 130); a
+tri-state for the March file's 0; and the Connecticut planning-region join.
+
+### Availability — the eligibility file's route moved again
+
+A cold install of 0.6.1 cannot load the table. By December 2026 cdfifund.gov
+stopped serving the Drupal `?file=` query route; the pinned URL answers **404**
+to every user agent, and 0.6.1 raises `EligibilityDownloadError` on an empty
+cache. The geographic-reports page now links the **path** route, which serves
+the same bytes 0.6.1 verified, so this is a route change, not a data change.
+
+| | 0.6.1 | 0.6.2 |
+|---|---|---|
+| URL | `system/files?file=2026-09/NMTC_LIC_Eligibility_Dataset_9_3_2026.xlsx` (**404**) | `system/files/2026-09/NMTC_LIC_Eligibility_Dataset_9_3_2026.xlsx` (200) |
+| Bytes | 10,290,864 (verified 2026-09-13) | 10,290,864 |
+| SHA-256 | `e99f5114…d2ae0` (recorded abbreviated) | `e99f511479320419873579fc9c08dbd2fcac855ffa6c2881b784a0ebd81d2ae0` |
+
+The full digest and length are now recorded as `CDFI_FUND_LIC_SHA256` /
+`CDFI_FUND_LIC_BYTES` and asserted by a `@live` test that hashes the URL's
+response directly, not the cache. Like the Treasury digest, it reports a
+re-publish rather than blocking a load. Every other pinned URL was probed: the
+2018 QOZ list and Treasury's file already use path routes (200); no other
+`?file=` URL is pinned in package code.
+
 ## [0.6.1] — 2026-09-13
 
 **Availability fix. A cold install of 0.4.3, 0.5.0 or 0.6.0 cannot load the

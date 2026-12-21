@@ -210,8 +210,8 @@ NATIONAL_UNEMPLOYMENT_RATE     = 0.054  # 5.4%
 # ── Opportunity Zone Data ────────────────────────────────────────────────────
 # Source: CDFI Fund "List of designated Qualified Opportunity Zones"
 # Updated Dec 14 2018 to add final Puerto Rico tracts (8,764 total).
-# Made permanent by One Big Beautiful Bill Act (2025); OZ 2.0 designations
-# expected 2027.
+# Made permanent by One Big Beautiful Bill Act (2025). OZ 2.0 (2027-2036)
+# designations are a separate list (Notice 2026-67) that this package does not load.
 # Sheet: "QOZs 14Jun", header row index 4, tract column "Census Tract Number"
 OZ_URL_2018 = (
     "https://www.cdfifund.gov/system/files/documents/"
@@ -237,14 +237,37 @@ OZ_URL_2018 = (
 # ("New Markets Tax Credit 2016-2020 ACS Low-Income Communities and Distress").
 # tests/test_live_pinned_urls.py fetches this URL and fails on any non-200.
 #
-# Superseded pins, for the record (all dead):
-#   Aug 2025 - Sep 2026:
+# 0.6.2 (2026-12-18): SAME FILE, NEW ROUTE. By December 2026 cdfifund.gov stopped
+# serving the Drupal `?file=<dir>/<name>` QUERY route — it answers 404 to every
+# UA, for the 0.6.1 pin and for every other `?file=` URL tried. The
+# geographic-reports page now links the PATH route, `/system/files/<dir>/<name>`,
+# and that route serves the identical bytes 0.6.1 verified (SHA-256 below, also
+# the digest the 0.6.1 CHANGELOG recorded in abbreviated form). A route change,
+# not a data change; the M7 invariants were re-derived from a cold download.
+#
+# Superseded pins, for the record:
+#   Sep 2026 - Dec 2026 (0.6.1):
+#     ?file=2026-09/NMTC_LIC_Eligibility_Dataset_9_3_2026.xlsx   (404 since Dec 2026)
+#   Aug 2025 - Sep 2026 (0.4.3 - 0.6.0):
 #     ?file=2025-08/NMTC_2016-2020_Severe_Deep_Distress_August-2025b.xlsb
 #     (re-published IN PLACE with renamed headers in July 2026 — see 0.4.2)
 CDFI_FUND_LIC_URL_2020 = (
     "https://www.cdfifund.gov/system/files"
-    "?file=2026-09/NMTC_LIC_Eligibility_Dataset_9_3_2026.xlsx"
+    "/2026-09/NMTC_LIC_Eligibility_Dataset_9_3_2026.xlsx"
 )
+
+# Identity of the bytes at CDFI_FUND_LIC_URL_2020, recorded 2026-12-18 from a cold
+# download and equal to the 0.6.1 verification (`e99f5114…d2ae0`, 2026-09-13).
+# WARNED, NOT REFUSED, at load time: the Fund has re-published this file in
+# place before (July 2026, 0.4.2), and a hard digest gate would turn a benign
+# re-publish into a total outage. A silent load was the other failure — a
+# one-cell edit to a cached copy flipped nmtc_eligible unseen (0.6.2 audit). So
+# loader._warn_if_digest_differs emits a UserWarning naming the expected and
+# actual digest and the file, then continues. The structure is what the loader
+# enforces; a @live test (tests/test_live_eligibility_file.py) also asserts the
+# digest against the URL itself so a re-publish is REPORTED.
+CDFI_FUND_LIC_SHA256 = "e99f511479320419873579fc9c08dbd2fcac855ffa6c2881b784a0ebd81d2ae0"
+CDFI_FUND_LIC_BYTES = 10_290_864
 
 # ── Live data-sheet structure — schema validation (0.4.0) ────────────────────
 # The live loader binds columns POSITIONALLY and skips the header blind, so an
